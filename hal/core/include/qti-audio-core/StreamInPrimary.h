@@ -52,6 +52,8 @@ class StreamInPrimary : public StreamIn, public StreamCommonImpl {
     ndk::ScopedAStatus removeEffect(
             const std::shared_ptr<::aidl::android::hardware::audio::effect::IEffect>& in_effect)
             override;
+    ndk::ScopedAStatus createMmapBuffer(
+            ::aidl::android::hardware::audio::core::MmapBufferDescriptor* _aidl_return) override;
 
     ndk::ScopedAStatus updateMetadataCommon(const Metadata& metadata) override;
 

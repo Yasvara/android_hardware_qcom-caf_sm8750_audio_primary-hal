@@ -51,6 +51,7 @@ using aidl::android::media::audio::common::MicrophoneInfo;
 
 using ::aidl::android::hardware::audio::core::IStreamCallback;
 using ::aidl::android::hardware::audio::core::IStreamCommon;
+using ::aidl::android::hardware::audio::core::MmapBufferDescriptor;
 using ::aidl::android::hardware::audio::core::StreamDescriptor;
 using ::aidl::android::hardware::audio::core::VendorParameter;
 
@@ -168,6 +169,13 @@ void StreamWorkerCommonLogic::populateReplyWrongState(
         StreamDescriptor::Reply* reply, const StreamDescriptor::Command& command) const {
     LOG(WARNING) << "command '" << toString(command.getTag())
                  << "' can not be handled in the state " << toString(mState);
+    reply->status = STATUS_INVALID_OPERATION;
+}
+
+void StreamWorkerCommonLogic::populateReplyUnsupportedCommand(
+        StreamDescriptor::Reply* reply, const StreamDescriptor::Command& command) const {
+    LOG(WARNING) << "command '" << toString(command.getTag())
+                 << "' is not supported by the stream";
     reply->status = STATUS_INVALID_OPERATION;
 }
 
@@ -329,6 +337,10 @@ StreamInWorkerLogic::Status StreamInWorkerLogic::cycle() {
             } else {
                 populateReplyWrongState(&reply, command);
             }
+            break;
+        case Tag::flushFromFrame:
+            LOG(ERROR) << __func__ << ": flushFromFrame is not supported for input stream";
+            populateReplyUnsupportedCommand(&reply, command);
             break;
     }
     reply.state = mState;
@@ -653,6 +665,9 @@ StreamOutWorkerLogic::Status StreamOutWorkerLogic::cycle() {
                 populateReplyWrongState(&reply, command);
             }
             break;
+        case Tag::flushFromFrame:
+            populateReplyUnsupportedCommand(&reply, command);
+            break;
     }
     reply.state = mState;
 
@@ -836,6 +851,12 @@ ndk::ScopedAStatus StreamCommonImpl::removeEffect(
     } else {
         LOG(DEBUG) << __func__ << ": effect Binder" << in_effect->asBinder().get();
     }
+    return ndk::ScopedAStatus::fromExceptionCode(EX_UNSUPPORTED_OPERATION);
+}
+
+ndk::ScopedAStatus StreamCommonImpl::createMmapBuffer(MmapBufferDescriptor* _aidl_return) {
+    LOG(DEBUG) << __func__;
+    (void)_aidl_return;
     return ndk::ScopedAStatus::fromExceptionCode(EX_UNSUPPORTED_OPERATION);
 }
 

@@ -56,6 +56,7 @@ using aidl::android::media::audio::common::AudioPortConfig;
 using aidl::android::media::audio::common::AudioPortExt;
 using aidl::android::media::audio::common::AudioProfile;
 using aidl::android::media::audio::common::Boolean;
+using aidl::android::media::audio::common::FlushFromFrameSupport;
 using aidl::android::media::audio::common::Int;
 using aidl::android::media::audio::common::MicrophoneInfo;
 using aidl::android::media::audio::common::PcmType;
@@ -862,6 +863,9 @@ ndk::ScopedAStatus Module::openInputStream(const OpenInputStreamArguments& in_ar
         auto& mmapRef = _aidl_return->desc.audio
                             .get<StreamDescriptor::AudioBuffer::Tag::mmap>();
         mmapRef.sharedMemory.fd = ndk::ScopedFileDescriptor{fd};
+        mmapRef.sharedMemory.size =
+                static_cast<int64_t>(bufferSizeFrames) *
+                static_cast<int64_t>(stream->getContext().getFrameSize());
         mmapRef.burstSizeFrames = burstSizeFrames;
         mmapRef.flags = mmapFlags;
         _aidl_return->desc.bufferSizeFrames = bufferSizeFrames;
@@ -924,6 +928,9 @@ ndk::ScopedAStatus Module::openOutputStream(const OpenOutputStreamArguments& in_
         auto& mmapRef = _aidl_return->desc.audio
                                 .get<StreamDescriptor::AudioBuffer::Tag::mmap>();
         mmapRef.sharedMemory.fd = ndk::ScopedFileDescriptor{fd};
+        mmapRef.sharedMemory.size =
+                static_cast<int64_t>(bufferSizeFrames) *
+                static_cast<int64_t>(stream->getContext().getFrameSize());
         mmapRef.burstSizeFrames = burstSizeFrames;
         mmapRef.flags = mmapFlags;
         _aidl_return->desc.bufferSizeFrames = bufferSizeFrames;
@@ -1612,6 +1619,12 @@ ndk::ScopedAStatus Module::getAAudioHardwareBurstMinUsec(int32_t* _aidl_return) 
     *_aidl_return = burstSize;
     LOG(DEBUG) << __func__ << ": returning " << *_aidl_return;
     return ndk::ScopedAStatus::ok();
+}
+
+ndk::ScopedAStatus Module::getFlushFromFrameSupport(const AudioPortConfig& in_config __unused,
+                                                    FlushFromFrameSupport* _aidl_return __unused) {
+    LOG(VERBOSE) << __func__ << ": " << mType;
+    return ndk::ScopedAStatus::fromExceptionCode(EX_UNSUPPORTED_OPERATION);
 }
 
 bool Module::isMmapSupported() {

@@ -31,6 +31,7 @@ using aidl::android::media::audio::common::AudioChannelLayout;
 
 using ::aidl::android::hardware::audio::core::IStreamCallback;
 using ::aidl::android::hardware::audio::core::IStreamCommon;
+using ::aidl::android::hardware::audio::core::MmapBufferDescriptor;
 using ::aidl::android::hardware::audio::core::StreamDescriptor;
 using ::aidl::android::hardware::audio::core::VendorParameter;
 
@@ -258,6 +259,7 @@ ndk::ScopedAStatus StreamOutPrimary::configureMMapStream(int32_t* fd, int64_t* b
                                                                 flags, bufferSizeFrames);
     if (ret != 0) {
         LOG(ERROR) << __func__ << mLogPrefix << " create MMap buffer failed!";
+        std::get<MMapPlayback>(mExt).setPalHandle(nullptr);
         ::pal_stream_close(mPalHandle);
         mPalHandle = nullptr;
         return ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_STATE);
@@ -268,6 +270,34 @@ ndk::ScopedAStatus StreamOutPrimary::configureMMapStream(int32_t* fd, int64_t* b
     setHwVolume(mVolumes);
 
     return ndk::ScopedAStatus::ok();
+}
+
+ndk::ScopedAStatus StreamOutPrimary::createMmapBuffer(MmapBufferDescriptor* _aidl_return) {
+    if (_aidl_return == nullptr) {
+        return ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
+    }
+    if (mTag != Usecase::MMAP_PLAYBACK) {
+        return ndk::ScopedAStatus::fromExceptionCode(EX_UNSUPPORTED_OPERATION);
+    }
+    if (isClosed()) {
+        return ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_STATE);
+    }
+    if (mPalHandle == nullptr) {
+        int32_t fd = -1, mmapFlags = 0, bufferSizeFrames = 0;
+        int64_t burstSizeFrames = 0;
+        auto status =
+                configureMMapStream(&fd, &burstSizeFrames, &mmapFlags, &bufferSizeFrames);
+        if (!status.isOk()) {
+            return status;
+        }
+        _aidl_return->sharedMemory.fd = ndk::ScopedFileDescriptor{fd};
+        _aidl_return->sharedMemory.size =
+                static_cast<int64_t>(bufferSizeFrames) * static_cast<int64_t>(mFrameSizeBytes);
+        _aidl_return->burstSizeFrames = burstSizeFrames;
+        _aidl_return->flags = mmapFlags;
+        return ndk::ScopedAStatus::ok();
+    }
+    return std::get<MMapPlayback>(mExt).getMmapBufferDescriptor(_aidl_return);
 }
 
 // end of methods called from IModule

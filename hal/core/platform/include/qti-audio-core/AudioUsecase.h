@@ -11,6 +11,7 @@
 #include <aidl/android/hardware/audio/common/SourceMetadata.h>
 #include <aidl/android/hardware/audio/core/IStreamCallback.h>
 #include <aidl/android/hardware/audio/core/IStreamOutEventCallback.h>
+#include <aidl/android/hardware/audio/core/MmapBufferDescriptor.h>
 #include <aidl/android/hardware/audio/core/VendorParameter.h>
 #include <aidl/android/media/audio/common/AudioChannelLayout.h>
 #include <aidl/android/media/audio/common/AudioDevice.h>
@@ -21,6 +22,7 @@
 #include <android/binder_auto_utils.h>
 
 #include <algorithm>
+#include <mutex>
 #include <numeric>
 #include <unordered_set>
 
@@ -190,6 +192,8 @@ class MmapUsecaseBase {
     virtual void setPalHandle(pal_stream_handle_t* handle);
     virtual int32_t createMMapBuffer(int64_t frameSize, int32_t* fd, int64_t* burstSizeFrames,
                                      int32_t* flags, int32_t* bufferSizeFrames);
+    virtual ndk::ScopedAStatus getMmapBufferDescriptor(
+            ::aidl::android::hardware::audio::core::MmapBufferDescriptor* desc);
     virtual int32_t getMMapPosition(int64_t* frames, int64_t* timeNs);
     virtual int32_t start();
     virtual int32_t stop();
@@ -199,6 +203,8 @@ class MmapUsecaseBase {
     int64_t mFramesInSession = 0;
     /* cache the frames on stop*/
     int64_t mTotalFrames = 0;
+    std::mutex mMmapMutex;
+    ::aidl::android::hardware::audio::core::MmapBufferDescriptor mMmapBufferDesc;
 };
 
 class MMapPlayback : public MmapUsecaseBase, public UsecaseConfig<MMapPlayback> {

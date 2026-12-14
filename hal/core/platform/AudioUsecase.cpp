@@ -5,6 +5,9 @@
 #define LOG_TAG "AHAL_Usecase_QTI"
 
 
+#include <cerrno>
+#include <unistd.h>
+
 #include <aidl/qti/audio/core/VString.h>
 #include <android-base/logging.h>
 #include <android-base/properties.h>
@@ -23,6 +26,7 @@ using ::aidl::android::media::audio::common::AudioStreamType;
 using ::aidl::android::media::audio::common::AudioPortConfig;
 using ::aidl::android::media::audio::common::AudioPortExt;
 using ::aidl::android::media::audio::common::AudioPortMixExtUseCase;
+using ::aidl::android::hardware::audio::core::MmapBufferDescriptor;
 using ::aidl::android::hardware::audio::core::VendorParameter;
 using ::aidl::android::media::audio::common::AudioChannelLayout;
 using ::aidl::android::hardware::audio::common::AudioOffloadMetadata;
@@ -248,28 +252,80 @@ size_t UllPlayback::getFrameCount(const AudioPortConfig& mixPortConfig) {
 // [MmapUsecaseBase Start]
 
 void MmapUsecaseBase::setPalHandle(pal_stream_handle_t* handle) {
+    std::lock_guard<std::mutex> lock(mMmapMutex);
     mPalHandle = handle;
+    if (mPalHandle == nullptr) {
+        mMmapBufferDesc.sharedMemory.fd.set(-1);
+        mMmapBufferDesc.sharedMemory.size = 0;
+        mMmapBufferDesc.burstSizeFrames = 0;
+        mMmapBufferDesc.flags = 0;
+    }
 }
 
 int32_t MmapUsecaseBase::createMMapBuffer(int64_t frameSize, int32_t* fd, int64_t* burstSizeFrames,
                                           int32_t* flags, int32_t* bufferSizeFrames) {
+    std::lock_guard<std::mutex> lock(mMmapMutex);
     if (!mPalHandle) {
         LOG(ERROR) << __func__ << ": pal stream handle is null";
         return -EINVAL;
     }
-    struct pal_mmap_buffer palMMapBuf;
+    struct pal_mmap_buffer palMMapBuf = {};
+    palMMapBuf.fd = -1;
     if (int32_t ret = pal_stream_create_mmap_buffer(mPalHandle, frameSize, &palMMapBuf); ret) {
         LOG(ERROR) << __func__ << ": pal stream create mmap buffer failed "
                    << "returned " << ret;
         return ret;
     }
-    *fd = palMMapBuf.fd;
+    if (palMMapBuf.fd < 0) {
+        LOG(ERROR) << __func__ << ": invalid mmap buffer fd: " << palMMapBuf.fd;
+        return -EINVAL;
+    }
+    mMmapBufferDesc.sharedMemory.fd = ndk::ScopedFileDescriptor(palMMapBuf.fd);
+    mMmapBufferDesc.sharedMemory.size =
+            static_cast<int64_t>(palMMapBuf.buffer_size_frames) * frameSize;
+    mMmapBufferDesc.burstSizeFrames = palMMapBuf.burst_size_frames;
+    mMmapBufferDesc.flags = palMMapBuf.flags;
+
+    int dupFd = ::dup(mMmapBufferDesc.sharedMemory.fd.get());
+    if (dupFd < 0) {
+        int err = errno;
+        LOG(ERROR) << __func__ << ": dup mmap fd failed, errno=" << err;
+        mMmapBufferDesc.sharedMemory.fd.set(-1);
+        mMmapBufferDesc.sharedMemory.size = 0;
+        mMmapBufferDesc.burstSizeFrames = 0;
+        mMmapBufferDesc.flags = 0;
+        return -err;
+    }
+
+    *fd = dupFd;
     *burstSizeFrames = palMMapBuf.burst_size_frames;
     *flags = palMMapBuf.flags;
     *bufferSizeFrames = palMMapBuf.buffer_size_frames;
     LOG(DEBUG) << __func__ << " burstSizeFrames " << *burstSizeFrames << " flags " << *flags
                << " bufferSizeFrames " << *bufferSizeFrames << " fd " << *fd;
     return 0;
+}
+
+ndk::ScopedAStatus MmapUsecaseBase::getMmapBufferDescriptor(MmapBufferDescriptor* desc) {
+    std::lock_guard<std::mutex> lock(mMmapMutex);
+    if (!desc) {
+        return ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
+    }
+    if (!mPalHandle || mMmapBufferDesc.sharedMemory.fd.get() < 0) {
+        LOG(ERROR) << __func__ << ": mmap buffer descriptor invalid";
+        return ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_STATE);
+    }
+    ndk::ScopedFileDescriptor dupFd = mMmapBufferDesc.sharedMemory.fd.dup();
+    if (dupFd.get() < 0) {
+        LOG(ERROR) << __func__ << ": dup mmap fd failed";
+        return ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_STATE);
+    }
+    desc->sharedMemory.fd = std::move(dupFd);
+    desc->sharedMemory.size = mMmapBufferDesc.sharedMemory.size;
+    desc->burstSizeFrames = mMmapBufferDesc.burstSizeFrames;
+    desc->flags = mMmapBufferDesc.flags;
+    LOG(VERBOSE) << __func__ << ": " << desc->toString();
+    return ndk::ScopedAStatus::ok();
 }
 
 int32_t MmapUsecaseBase::getMMapPosition(int64_t* frames, int64_t* timeNs) {
